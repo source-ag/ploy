@@ -92,10 +92,11 @@ func generateRegisterTaskDefinitionInput(taskDefinition *types.TaskDefinition, v
 		imageName := strings.Split(*containerDefinitions[i].Image, ":")[0]
 		containerDefinitions[i].Image = aws.String(imageName + ":" + version)
 		if versionEnvironmentKey != "" {
-			containerDefinitions[i].Environment = append(containerDefinitions[i].Environment, types.KeyValuePair{
-				Name:  aws.String(versionEnvironmentKey),
-				Value: aws.String(version),
-			})
+			containerDefinitions[i].Environment = upsertContainerEnv(
+				containerDefinitions[i].Environment,
+				versionEnvironmentKey,
+				version,
+			)
 		}
 	}
 	registerTaskDefinitionInput := &ecs.RegisterTaskDefinitionInput{
@@ -117,6 +118,30 @@ func generateRegisterTaskDefinitionInput(taskDefinition *types.TaskDefinition, v
 		Volumes:                 taskDefinition.Volumes,
 	}
 	return registerTaskDefinitionInput
+}
+
+// upsertContainerEnv sets key=value, replacing any existing entries with that
+// name so repeated deploys do not accumulate duplicate environment variables.
+func upsertContainerEnv(env []types.KeyValuePair, key, value string) []types.KeyValuePair {
+	result := make([]types.KeyValuePair, 0, len(env)+1)
+	found := false
+	for _, kv := range env {
+		if kv.Name != nil && *kv.Name == key {
+			if found {
+				continue
+			}
+			kv.Value = aws.String(value)
+			found = true
+		}
+		result = append(result, kv)
+	}
+	if !found {
+		result = append(result, types.KeyValuePair{
+			Name:  aws.String(key),
+			Value: aws.String(value),
+		})
+	}
+	return result
 }
 
 // TODO: deal with task definitions without a service (i.e. one-off tasks). Maybe separate out into a separate engine?
